@@ -1,0 +1,26 @@
+root ::= ws project (ws declaration)* ws
+declaration ::= channel | pattern | bus | mixer | playlist
+project ::= "project" sp "\"" [^"\r\n]* "\"" ws "{" ws (property ws)* "}"
+property ::= ("bpm" ws ":" ws number) | ("meter" ws ":" ws fraction) | ("sample_rate" ws ":" ws ("44100" | "48000" | "88200" | "96000")) | ("swing" ws ":" ws number "%") | ("strict" ws ":" ws ("true" | "false"))
+channel ::= "channel" sp id ws "=" ws (("va_synth(" ws ("wave:" ws ("sine" | "tri" | "pulse" | "saw"))? ws ")") | ("drum_synth(" ws (drum (ws "," ws drum)*)? ws ")") | ("sampler(\"" [^"\r\n]+ "\")"))
+drum ::= ("type:" ws ("kick" | "snare" | "closed_hat" | "808")) | ("decay:" ws number ("ms" | "s"))
+pattern ::= "pattern" sp id ws "(" ws "len:" ws integer "bar" ws ")" ws "{" ws ((step | notes) ws)+ "}"
+step ::= "step(" duration ")" ws "{" ws (lane ws)+ "}"
+lane ::= id ws ":" ws ("|" ws)? hit (sp ("|" ws)? hit)* ws ("|" ws)?
+hit ::= "." | ([xXo] ("*" integer)? ("@" number)? ("?" number)?)
+notes ::= "notes(" ("channel:" ws)? id ")" ws "{" ws (event ws)+ "}"
+event ::= (pitch | ("[" ws pitch (ws "," ws pitch)* ws "]")) ws "@" ws integer "." integer ws ":" ws duration (ws "(vel:" ws number ")")?
+pitch ::= [A-G] [#b]? "-"? [0-9]
+bus ::= "bus" sp id ws "=" ws "[" ws names ws "]"
+names ::= id (ws "," ws id)*
+mixer ::= "mixer." id (ws "|" ws effect)+
+effect ::= ("gain(" number "dB)") | ("pan(" number ")") | ("soft_clip(drive:" ws number "dB)") | ("limiter(ceiling:" ws number "dBFS)")
+playlist ::= "playlist" ws "{" ws (section ws)+ "}"
+section ::= "section" sp id ws "(bars:" ws integer ".." integer ")" ws "{" ws names ws "}"
+duration ::= fraction [td]?
+fraction ::= integer "/" integer
+number ::= "-"? [0-9]+ ("." [0-9]+)?
+integer ::= [1-9] [0-9]*
+id ::= [A-Za-z_] [A-Za-z0-9_]*
+ws ::= [ \t\r\n]*
+sp ::= [ \t\r\n]+

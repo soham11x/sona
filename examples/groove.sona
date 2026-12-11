@@ -1,0 +1,23 @@
+project "Pocket" { bpm: 112 meter: 4/4 swing: 12% }
+channel kick = drum_synth(type: kick, decay: 180ms)
+channel hat = drum_synth(type: closed_hat, decay: 55ms)
+channel keys = va_synth(wave: tri)
+pattern rhythm (len: 1bar) {
+  step(1/8) {
+    kick: | X . . . | x . o . |
+    hat:  | . x . x | . x . x*3 |
+  }
+}
+pattern chords (len: 2bar) {
+  notes(keys) {
+    [C4, Eb4, G4] @ 1.1 : 3/4
+    [Bb3, D4, F4] @ 2.1 : 3/4
+  }
+}
+bus drums = [kick, hat]
+mixer.keys | gain(-4dB) | pan(0.2)
+mixer.master | limiter(ceiling: -1dBFS)
+playlist {
+  section intro (bars: 1..2) { chords }
+  section groove (bars: 3..4) { rhythm, chords }
+}
