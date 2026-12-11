@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "type": "module",
   "exports": "./index.js",
-  "files": ["index.js", "sona.wasm"],
+  "bin": {"sona-mcp-wasm": "./mcp.js"},
+  "files": ["index.js", "mcp.js", "sona.wasm"],
   "scripts": {
     "build": "cargo build --locked --target wasm32-unknown-unknown --release -p sona-wasm && node build.js",
     "prepack": "npm run build"

@@ -4,7 +4,9 @@ use crate::{
     Result,
 };
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, path::Path, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
+
+pub const EXPORT_FORMATS: &[&str] = &["wav", "stems", "midi", "fl_piano_roll", "svg_arrangement"];
 
 type Snapshot = Option<Arc<Score>>;
 #[derive(Default)]
@@ -22,10 +24,16 @@ impl Session {
     pub fn call(&mut self, tool: &str, a: &Value) -> Result<Value> {
         let obj = a.as_object().ok_or("expected argument object")?;
         let allowed: &[&str] = match tool {
+            #[cfg(not(target_arch = "wasm32"))]
+            "eval" => &["code", "mode", "strict", "preview_range", "out"],
+            #[cfg(target_arch = "wasm32")]
             "eval" => &["code", "mode", "strict", "preview_range"],
             "inspect" => &["target", "range", "render_png"],
             "tx" => &["op", "label"],
+            #[cfg(not(target_arch = "wasm32"))]
             "export" => &["formats", "out_dir", "bit_depth"],
+            #[cfg(not(target_arch = "wasm32"))]
+            "produce" => &["file"],
             _ => return Err(format!("unknown tool {tool}")),
         };
         for key in obj.keys() {
@@ -44,6 +52,8 @@ impl Session {
             }
         };
         match tool {
+            #[cfg(not(target_arch = "wasm32"))]
+            "produce" => crate::workplace::produce(opt("file")?, self.current.as_deref()),
             "eval" => {
                 let patch = parse(text("code")?)?;
                 let score = match opt("mode")?.unwrap_or("replace") {
@@ -58,17 +68,31 @@ impl Session {
                 let strict = if obj.contains_key("strict") {
                     a["strict"].as_bool().ok_or("strict must be boolean")?
                 } else {
-                    score.project.as_ref().is_none_or(|p| p.strict)
+                    score.strict()
                 };
                 let full = render(&score, "mixer.master", None, strict)?;
                 let range = opt("preview_range")?;
-                let preview = if range.is_some() {
-                    drop(full);
-                    render(&score, "mixer.master", range, false)?
+                let metrics = if range.is_some() {
+                    render(&score, "mixer.master", range, false)?.metrics("mixer.master")?
                 } else {
-                    full
+                    full.metrics("mixer.master")?
                 };
-                let metrics = preview.metrics("mixer.master")?;
+                #[cfg(not(target_arch = "wasm32"))]
+                let metrics = if let Some(out) = obj.get("out") {
+                    let mut metrics = metrics;
+                    let formats = out
+                        .as_array()
+                        .ok_or("out must be an array")?
+                        .iter()
+                        .map(|f| f.as_str().ok_or_else(|| "expected format name".to_string()))
+                        .collect::<Result<Vec<_>>>()?;
+                    metrics["files"] = json!(crate::workplace::write_take(
+                        &score, &full, "mix", &formats
+                    )?);
+                    metrics
+                } else {
+                    metrics
+                };
                 self.commit(Some(Arc::new(score)));
                 Ok(metrics)
             }
@@ -129,34 +153,16 @@ impl Session {
                 }
                 Ok(metrics)
             }
-            _ => {
+            #[cfg(not(target_arch = "wasm32"))]
+            "export" => {
                 let formats = a["formats"].as_array().ok_or("expected formats array")?;
-                let mut names = vec![];
                 if formats.is_empty() {
                     return Err("empty formats".into());
                 }
                 let score = self.active()?;
-                for format in formats {
-                    match format.as_str() {
-                        Some("wav") => {
-                            names.push(("mixer.master".to_owned(), "mix.wav".to_owned()))
-                        }
-                        Some("stems") => names.extend(
-                            score
-                                .channels
-                                .keys()
-                                .map(|k| (format!("mixer.{k}"), format!("stem-{k}.wav"))),
-                        ),
-                        Some("midi") => names.push(("midi".into(), "score.mid".into())),
-                        Some("svg_arrangement") => {
-                            names.push(("svg".into(), "arrangement.svg".into()))
-                        }
-                        _ => {
-                            return Err(
-                                "supported formats: wav, stems, midi, svg_arrangement".into()
-                            )
-                        }
-                    }
+                let formats: Vec<_> = formats.iter().map(|f| f.as_str().unwrap_or("")).collect();
+                if formats.iter().any(|f| !EXPORT_FORMATS.contains(f)) {
+                    return Err(format!("supported formats: {}", EXPORT_FORMATS.join(", ")));
                 }
                 let bits = if obj.contains_key("bit_depth") {
                     a["bit_depth"]
@@ -166,20 +172,30 @@ impl Session {
                 } else {
                     24
                 };
-                let dir = Path::new(text("out_dir")?);
+                let dir = std::path::Path::new(text("out_dir")?);
                 std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 let mut paths = vec![];
-                for (target, file) in names {
-                    let path = dir.join(file);
-                    match target.as_str() {
-                        "midi" => crate::output::midi(score, &path)?,
-                        "svg" => crate::output::svg(score, &path)?,
-                        _ => render(score, &target, None, false)?.wav(&path, bits)?,
+                for format in formats {
+                    match format {
+                        "wav" => {
+                            let path = dir.join("mix.wav");
+                            render(score, "mixer.master", None, false)?.wav(&path, bits)?;
+                            paths.push(path);
+                        }
+                        "stems" => {
+                            for channel in score.channels.keys() {
+                                let path = dir.join(format!("stem-{channel}.wav"));
+                                render(score, &format!("mixer.{channel}"), None, false)?
+                                    .wav(&path, bits)?;
+                                paths.push(path);
+                            }
+                        }
+                        _ => paths.push(crate::output::score_file(score, format, dir)?),
                     }
-                    paths.push(path)
                 }
                 Ok(json!({"ok":true,"files":paths}))
             }
+            _ => Err(format!("unknown tool {tool}")),
         }
     }
     pub fn active(&self) -> Result<&Score> {

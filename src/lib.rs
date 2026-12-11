@@ -1,10 +1,14 @@
 pub mod audio;
 pub mod lang;
 pub mod output;
+pub mod protocol;
 pub mod sample;
 pub mod session;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod workplace;
 
 pub type Result<T> = std::result::Result<T, String>;
+pub const GRAMMAR: &str = include_str!("../grammar/sona_pipe.gbnf");
 
 pub const GUIDE: &str = r#"project "title" { bpm: 120 meter: 4/4 swing: 0% sample_rate: 44100 strict: true }
 channel name = va_synth(wave: sine|tri|saw|pulse)

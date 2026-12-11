@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "sona": {
+      "command": "cargo",
+      "args": ["run", "--quiet", "--release", "--bin", "sona-mcp"]
+    }
+  }
+}

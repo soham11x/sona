@@ -1,5 +1,7 @@
 # Sona: Headless Audio DSL & Engine Specification for AI Agents
 
+For the current native/WASM agent interfaces, transactional batch output and FL Studio handoff, see [improved_spec.md](improved_spec.md). This document also contains the longer-term engine design.
+
 **Version:** 0.1.0-draft  
 **Architecture Paradigm:** Pure-Rust, zero-GUI, offline-first DAW engine with declarative pipe DSL (`Sona-Pipe`), semantic selectors, transactional state (`tx`), GBNF constrained decoding, and a four-tool MCP server.  
 **Target Footprint:** < 4 MB native static binary (core DSP + synth + sampler), < 1.5 MB WebAssembly build, zero audio-driver or display dependencies.
@@ -18,6 +20,8 @@
 The feature lists below are the target design. `sona spec` describes the executable language subset.
 
 ### Run the native implementation
+
+For the workplace WAV + MP3 workflow and MCP client setup, see [SKILL.md](SKILL.md). The native `produce` command and MCP tool use FFmpeg for MP3 encoding.
 
 ```sh
 cargo build --release

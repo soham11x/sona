@@ -542,6 +542,10 @@ pub fn parse(source: &str) -> Result<Score> {
     })
 }
 impl Score {
+    pub fn strict(&self) -> bool {
+        self.project.as_ref().is_none_or(|project| project.strict)
+    }
+
     pub fn overlay(&mut self, other: Score) {
         if other.project.is_some() {
             self.project = other.project

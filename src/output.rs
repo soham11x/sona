@@ -8,6 +8,21 @@ use std::{f64::consts::TAU, path::Path};
 fn save(path: &Path, data: &[u8]) -> Result<()> {
     std::fs::write(path, data).map_err(|e| format!("{}: {e}", path.display()))
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn score_file(score: &Score, format: &str, dir: &Path) -> Result<std::path::PathBuf> {
+    let write = |name: &str, writer: fn(&Score, &Path) -> Result<()>| {
+        let path = dir.join(name);
+        writer(score, &path)?;
+        Ok(path)
+    };
+    match format {
+        "midi" => write("score.mid", midi),
+        "fl_piano_roll" => write("Sona Performance.pyscript", fl_piano_roll),
+        "svg_arrangement" => write("arrangement.svg", svg),
+        _ => Err(format!("unknown score file format {format}")),
+    }
+}
 fn chunk(out: &mut Vec<u8>, name: &[u8; 4], data: &[u8]) {
     out.extend(name);
     out.extend((data.len() as u32).to_be_bytes());
@@ -77,6 +92,35 @@ pub fn midi(s: &Score, path: &Path) -> Result<()> {
         chunk(&mut out, b"MTrk", &track)
     }
     save(path, &out)
+}
+
+/// Embed plain performance data so the desktop host needs no local Sona installation.
+pub fn fl_piano_roll(score: &Score, path: &Path) -> Result<()> {
+    let (_, _, lanes) = timeline(score, None)?;
+    let project = score.project.as_ref().unwrap();
+    let mut channels = serde_json::Map::new();
+    for name in score.channels.keys() {
+        let notes: Vec<_> = lanes
+            .get(name.as_str())
+            .into_iter()
+            .flatten()
+            .map(|h| (h.start, h.end, h.note, h.vel))
+            .collect();
+        channels.insert(name.clone(), serde_json::json!(notes));
+    }
+    if channels.is_empty() {
+        return Err("FL Studio handoff requires at least one channel".into());
+    }
+    let script = format!(
+        "import flpianoroll as flp\n\nCHANNELS = {}\nBPM = {}\nRATE = {}\nMETER = '{}/{}'\n{}",
+        serde_json::Value::Object(channels),
+        project.bpm,
+        project.rate,
+        project.meter.0,
+        project.meter.1,
+        include_str!("../integrations/fl-studio/performance.py")
+    );
+    save(path, script.as_bytes())
 }
 pub fn svg(s: &Score, path: &Path) -> Result<()> {
     use std::fmt::Write;

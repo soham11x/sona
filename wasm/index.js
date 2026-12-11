@@ -15,13 +15,19 @@ export async function createSona(bytes) {
   const api = instance.exports;
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
+  function invoke(text, operation) {
+    const source = encoder.encode(text);
+    const input = api.source_buffer(source.length);
+    new Uint8Array(api.memory.buffer, input, source.length).set(source);
+    const length = operation();
+    return decoder.decode(new Uint8Array(api.memory.buffer, api.info_buffer(), length));
+  }
   return {
+    request(line) {
+      return invoke(line, api.mcp_request);
+    },
     render(code) {
-      const source = encoder.encode(code);
-      const input = api.source_buffer(source.length);
-      new Uint8Array(api.memory.buffer, input, source.length).set(source);
-      const length = api.evaluate();
-      const metrics = JSON.parse(decoder.decode(new Uint8Array(api.memory.buffer, api.info_buffer(), length)));
+      const metrics = JSON.parse(invoke(code, api.evaluate));
       if (!metrics.ok) throw new Error(metrics.error);
       const pcm = new Float32Array(api.memory.buffer, api.audio_buffer(), metrics.frames * 2).slice();
       return { metrics, pcm };
